@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { validateModerationSigning } from './moderation-spec.ts';
 
-export const signingSdkVersion = '1.0.0.417';
+export const signingSdkVersion = '1.0.0.422';
 export const signingRevision = 'a94d9d26602163a0f4e0e88ce26c633c6f50a034';
 const upstreamRoot = `https://raw.githubusercontent.com/nglmercer/tiktok-signer/${signingRevision}/packages/tiktok-live/`;
 export const signingAssets = [
@@ -11,9 +11,9 @@ export const signingAssets = [
     sha256: '3a7ccf4b219e7d74689d1567c73cb528ccaa96ae6f43c0b23d8fb13a70e3ebd2'
   },
   {
-    name: 'webmssdk-1.0.0.417.js',
-    url: 'https://sf16-website-login.neutral.tiktokcdn-eu.com/obj/tiktok_web_login_static_eu/webmssdk/1.0.0.417/webmssdk.js',
-    sha256: '6625c4fd90012eb2b6166002b278ac99ba2a2495325590f8eda9071544a814c8'
+    name: `webmssdk-${signingSdkVersion}.js`,
+    url: `https://sf16-website-login.neutral.tiktokcdn-eu.com/obj/tiktok_web_login_static_eu/webmssdk/${signingSdkVersion}/webmssdk.js`,
+    sha256: 'f7999f34fca0b5393a7fcdc63f47465e0dad81d953d96b9371b2006fc8f84826'
   },
   { name: 'upstream/src/signer.ts', url: `${upstreamRoot}src/signer.ts`,
     sha256: '6975527a294f0e3d9035ce4b9c02d200a826a23302342f3ac2affa694b40f031' },
