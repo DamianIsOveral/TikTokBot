@@ -8,7 +8,7 @@ import {requestModeration,validateModerationReply} from './moderation-api.js';
 import {renderModerationStatus} from './moderation-status.js';
 
 interface Access { connected: boolean; enabled: boolean; mute: boolean; ban: boolean; reason: string }
-interface List { users: { userId: string; name: string; username?:string; displayName?:string }[]; hasMore: boolean; cursor: string }
+interface List { users: { userId: string; name: string; username?:string; displayName?:string; restoreAvailable?:boolean }[]; hasMore: boolean; cursor: string }
 const actionNames = { mute: 'Dempen', unmute: 'Dempen opheffen', ban: 'Blokkeren', unban: 'Deblokkeren' };
 let pendingAccess: {generation:number;promise:Promise<void>} | undefined;
 
@@ -177,7 +177,14 @@ export function mountModeration(): void {
         const button = document.createElement('button');
         button.textContent = actionNames[restore];
         button.setAttribute('aria-label', `${actionNames[restore]}: ${user.displayName || user.name || user.userId}${user.username ? ` (@${user.username})` : ''}`);
-        button.disabled = !state.liveMode || !result.enabled || !(kind === 'muted' ? result.mute : result.ban);
+        button.disabled = user.restoreAvailable === false || !state.liveMode || !result.enabled || !(kind === 'muted' ? result.mute : result.ban);
+        if (user.restoreAvailable === false) {
+          const hint = document.createElement('small');
+          hint.className = 'moderation-restore-hint';
+          hint.textContent = 'Alleen herstellen in TikTok';
+          hint.title = 'TikTok geeft geen volledige gebruikersgegevens voor dit account.';
+          label.append(hint);
+        }
         button.onclick = async () => {
           button.disabled = true;
           try {

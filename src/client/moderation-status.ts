@@ -1,12 +1,19 @@
 import {state} from './model.js';
 import {moderationProblem,subscribeModerationProblems} from './moderation-api.js';
+import type {ModerationOperation} from './moderation-api.js';
 
 let checking=false;
+const problemLabels:Partial<Record<ModerationOperation,string>>={
+  access:'Moderatierechten niet bevestigd',
+  'blocked-list':'Blokkeerlijst niet geladen',
+  'muted-list':'Demplijst niet geladen',
+  audit:'Moderatielog niet geladen'
+};
 function status():{text:string;warning:boolean} {
   if(!state.liveMode)return {text:'Moderatie: lokale test; er worden geen TikTok-acties uitgevoerd.',warning:false};
   if(!state.serverConnected||state.phase!=='connected')return {text:'Moderatie: verbind eerst met TikTok LIVE om de rechten te controleren.',warning:false};
   const problem=moderationProblem();
-  if(problem)return {text:`${problem.operation==='access'?'Moderatierechten niet bevestigd':'Moderatiefout'} · ${problem.message}`,warning:true};
+  if(problem)return {text:`${problemLabels[problem.operation]||'Moderatiefout'} · ${problem.message}`,warning:true};
   const access=state.moderation;
   if(!access)return {text:'Moderatierechten: nog niet gecontroleerd.',warning:false};
   if(!access.connected||!access.enabled)return {text:`Moderatie niet beschikbaar · ${access.reason}`,warning:true};
