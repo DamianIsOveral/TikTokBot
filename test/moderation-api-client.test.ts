@@ -60,3 +60,27 @@ test('confirmed acceptance and structured partial errors preserve feedback and c
   assert.throws(()=>client.validateModerationReply(login,false),/Log eerst in met Discord/);
   assert.equal(calls.length,3);
 });
+
+test('moderation notices survive unrelated successes, clear after the matching check, and ignore stale connection results',async t=>{
+  const client=await import(new URL('../dist/browser/client/moderation-api.js',import.meta.url).href);
+  client.resetModerationProblem();
+  let response=()=>new Response('proxy',{status:502,headers:{'Content-Type':'text/html'}});
+  t.mock.method(globalThis,'fetch',async(input:Parameters<typeof fetch>[0])=>String(input).endsWith('/errors')?new Response(null,{status:204}):response());
+  await assert.rejects(client.requestModeration('/api/moderation','access'));
+  assert.equal(client.moderationProblem()?.operation,'access');
+  response=()=>Response.json({accepted:true});
+  client.validateModerationReply(await client.requestModeration('/api/moderation','mute',{action:'mute'}),true);
+  assert.equal(client.moderationProblem()?.operation,'access');
+  client.validateModerationReply(await client.requestModeration('/api/moderation','access'),true);
+  assert.equal(client.moderationProblem(),undefined);
+  const stale=await client.requestModeration('/api/moderation','access');
+  client.resetModerationProblem();
+  assert.throws(()=>client.validateModerationReply(stale,false));
+  assert.equal(client.moderationProblem(),undefined);
+  response=()=>new Response('proxy',{status:502,headers:{'Content-Type':'text/html'}});
+  await assert.rejects(client.requestModeration('/api/moderation','mute',{action:'mute'}));
+  await assert.rejects(client.requestModeration('/api/moderation/audit','audit'));
+  response=()=>Response.json({entries:[]});
+  client.validateModerationReply(await client.requestModeration('/api/moderation/audit','audit'),true);
+  assert.equal(client.moderationProblem()?.operation,'mute');
+});

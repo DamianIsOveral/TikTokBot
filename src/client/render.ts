@@ -7,11 +7,12 @@ import { moderationDisabledReason } from '../shared/moderation-policy.js';
 import {usernameColor} from '../shared/username-color.js';
 import {moderationBadges, moderationEntries} from './moderation-feedback.js';
 import {displayName, avatarHTML} from './user-identity.js';
+import {renderModerationStatus} from './moderation-status.js';
 
 export function actionButtons(message: Message): string {
   const mute = moderationDisabledReason(state, message, 'mute');
   const ban = moderationDisabledReason(state, message, 'ban');
-  const reasons = [...new Set([mute, ban].filter(Boolean))];
+  const reasons = [...new Set([mute, ban].filter(reason=>reason&&reason!==state.moderation?.reason))];
   const duration = [0,5,30,60,300].includes(message.reviewDuration ?? 30) ? message.reviewDuration ?? 30 : 30;
   return `<div class="actions review-actions"><button class="mute review-quick-mute" data-action="mute" data-id="${message.id}" ${mute ? 'disabled' : ''}
     title="${escapeHTML(mute)}">Dempen${state.liveMode ? '' : ' · demo'}</button>
@@ -24,6 +25,7 @@ export function actionButtons(message: Message): string {
 }
 
 export function render(): void {
+  renderModerationStatus();
   const query = element<HTMLInputElement>('#search').value.toLowerCase();
   let rows = state.messages.filter(message => `${message.user} ${message.displayName || ''} ${message.text}`.toLowerCase().includes(query));
   if (element<HTMLSelectElement>('#sort').value === 'new') rows = rows.slice().reverse();

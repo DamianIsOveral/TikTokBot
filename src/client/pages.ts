@@ -4,7 +4,8 @@ import { pending, state } from './model.js';
 import { mountCommands } from './commands.js';
 import { mountAccess } from './access.js';
 import { mountChatAccess } from './capabilities.js';
-import { mountModeration } from './moderation.js';
+import { mountModeration, refreshModerationAccess } from './moderation.js';
+import {mountModerationStatus} from './moderation-status.js';
 import {mountDiagnostics} from './diagnostics.js';
 import {mountCredentials} from './credentials.js';
 import {mountBranding} from './branding.js';
@@ -35,6 +36,7 @@ export function renderPage(onChange: () => void): void {
       Onder Moderatie staan de herstelacties en het gedeelde actielog met Discord-gebruikers.</p>
       <p>API-sleutels blijven serverinstellingen. Beheerders kunnen de cookies van de gedeelde bot via dit dashboard vernieuwen.</p>`;
     mountChatAccess(node);
+    mountModerationStatus(node,async()=>{await refreshModerationAccess();onChange();});
     mountCredentials(node);
     mountDiagnostics(node);
     mountBranding(node);

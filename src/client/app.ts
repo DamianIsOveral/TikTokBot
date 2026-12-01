@@ -21,6 +21,8 @@ import { initializeBranding, refreshBranding } from './branding.js';
 import { initializeLayout } from './layout.js';
 import { applyModerationFeedback, initializeModerationFeedback } from './moderation-feedback.js';
 import {initializeUserAvatars} from './user-identity.js';
+import {initializeModerationStatus} from './moderation-status.js';
+import {resetModerationProblem} from './moderation-api.js';
 
 function showViewers(count?:number):void {
   const available=state.liveMode&&state.serverConnected&&state.phase==='connected'&&Number.isSafeInteger(count)&&(count??-1)>=0;
@@ -31,6 +33,7 @@ function showViewers(count?:number):void {
 function updateMode(live: boolean): void {
   messageActions.close();
   state.liveMode = live;
+  if(!live){state.moderation=undefined;resetModerationProblem();}
   if (!live) showViewers();
   if (!live) resetLiveActivity();
   if (!live) applyModerationFeedback(undefined);
@@ -83,6 +86,8 @@ function onEvent(data: ClientEvent): void {
   } else if (data.type === 'bot') {
     showBotStatus(data.text);
   } else if (data.type === 'transport') {
+    state.moderation=undefined;
+    resetModerationProblem();
     applyModerationFeedback(undefined);
     resetLiveActivity();
     state.serverConnected = false;
@@ -93,6 +98,7 @@ function onEvent(data: ClientEvent): void {
     updateMode(state.liveMode);
     render();
   } else if (data.type === 'snapshot') {
+    state.moderation=undefined;
     if (data.filters) applyGlobalFilters(data.filters, render);
     replaceLiveActivity(data.mode === 'live' && data.phase === 'connected' ? data.activity : []);
     checkCommandRevision();
@@ -110,6 +116,7 @@ function onEvent(data: ClientEvent): void {
     render();
     if (state.phase === 'connected') void refreshModerationAccess().then(render);
   } else if (data.type === 'status') {
+    if(data.phase!=='connected'){state.moderation=undefined;resetModerationProblem();}
     if (data.phase !== 'connected') showViewers();
     if (data.phase !== 'connected') applyModerationFeedback(undefined);
     if (data.phase !== 'connected') resetLiveActivity();
@@ -139,6 +146,7 @@ const messageActions = createMessageActions(render);
 initializeUserAvatars();
 initializePreferences(render);
 initializeLayout();
+initializeModerationStatus(async()=>{await refreshModerationAccess();render();});
 element('#demo').onclick = () => {
   if (state.liveMode) { updateMode(false); loadDemo(); render(); }
   else { resetMessages(); updateMode(true); connection.subscribe(); render(); }

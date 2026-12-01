@@ -29,6 +29,7 @@ import { routeFilters } from './http/filter-routes.ts';
 import { createBrandingStore } from './branding-store.ts';
 import { routeBranding, routeBrandingIcon } from './http/branding-routes.ts';
 import { moderationFeedback } from './moderation-feedback.ts';
+import { createModerationDiagnostics } from './moderation-errors.ts';
 
 export function createApp(config: AppConfig, loadConnector?: ConnectorLoader, commands = createCommandStore(),
   access = createAccessStore(config.discord.adminIds), provider?: DiscordProvider, accountReader?: AccountReader,
@@ -51,8 +52,9 @@ export function createApp(config: AppConfig, loadConnector?: ConnectorLoader, co
   const rightsTimer = setInterval(() => { void capabilities.refresh(); }, 60_000);
   rightsTimer.unref();
   const auth = createAuth(config.discord, access, events.revalidate, provider);
+  const moderation = createModerationDiagnostics();
   const routeModeration = createModerationRoutes(config, direct, live, session, audit,
-    value => events.broadcast({ type: 'moderation-changed', value }));
+    value => events.broadcast({ type: 'moderation-changed', value }), moderation.record);
   const routeCredentials=createCredentialRoutes(config,direct,live);
   const server = http.createServer(async (req, res) => {
     if (!secureRequest(req, res, config)) return;
@@ -91,7 +93,7 @@ export function createApp(config: AppConfig, loadConnector?: ConnectorLoader, co
     if (await routeModeration(req, res, user, () => !!auth.user(req))) return;
     if(await routeCredentials(req,res,user,()=>auth.user(req)?.role==='admin'))return;
     if (await routeCapabilities(req, res, capabilities, canManage)) return;
-    if(routeDiagnostics(req,res,live,capabilities,config.botEnabled,direct))return;
+    if(routeDiagnostics(req,res,live,capabilities,config.botEnabled,direct,moderation.snapshot))return;
     if (await routeCommands(req, res, commands, config.botEnabled, capabilities,
       revision => events.broadcast({type:'commands-changed',revision}), canManage)) return;
     if (!routeApi(req, res, { config, live, session, events, authorizeEvents: () => !!auth.user(req), authorizeMutations: canManage })) await serveAsset(req, res);
