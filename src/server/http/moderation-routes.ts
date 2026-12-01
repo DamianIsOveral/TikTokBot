@@ -65,6 +65,10 @@ export function createModerationRoutes(config: AppConfig, direct: DirectChat | u
         && (item.expiresAt === undefined || item.expiresAt > Date.now()));
       const active = () => live.roomId === roomId && authorized() && (!recordedRestore
         || Boolean(restriction(recordedRestore.userId, recordedRestore.action)));
+      const recentTarget = (userId: string): ModerationTarget | undefined => {
+        const message = session.snapshot().messages.findLast(item => item.userId === userId && item.secUid);
+        return message?.secUid ? { userId, secUid: message.secUid } : targets.get(userId);
+      };
       const identity = (userId: string) => {
         const message = session.snapshot().messages.findLast(item => item.userId === userId);
         const previous = audit.list(1000).filter(item => item.roomId === roomId && item.target.id === userId);
@@ -83,7 +87,8 @@ export function createModerationRoutes(config: AppConfig, direct: DirectChat | u
         reply(200, { connected: active(), enabled: config.moderationEnabled,
           mute: config.moderationEnabled && rights.mute, ban: config.moderationEnabled && rights.ban,
           reason: config.moderationEnabled ? 'Moderatie gebruikt de rechten van het botaccount.' : 'Moderatie staat uit op de server.',
-          list: list && { ...list, users: list.users.map(entry => ({ ...entry, ...identity(entry.userId) })) } });
+          list: list && { ...list, users: list.users.map(entry => ({ ...entry, ...identity(entry.userId),
+            ...(entry.secUid === '' ? { restoreAvailable: Boolean(recentTarget(entry.userId)) } : {}) })) } });
         return true;
       }
       if (!config.moderationEnabled) throw new CommandError('Moderatie staat uit op de server.', 403);
@@ -112,13 +117,17 @@ export function createModerationRoutes(config: AppConfig, direct: DirectChat | u
         const list = body.recorded === true ? undefined
           : await direct.withModeration(mod => mod.list(config.username, roomId, kind, Number(body.page || 0), String(body.cursor || '')));
         const entry = list?.users.find(item => item.userId === body.targetId);
-        if (entry) { target = entry; name = identity(entry.userId).username || entry.name || entry.userId; }
+        if (entry) {
+          const trusted = entry.secUid ? entry : recentTarget(entry.userId);
+          if (!trusted) throw new CommandError('TikTok geeft geen volledige gebruikersgegevens voor dit account. Hef de beperking op in TikTok.', 409);
+          target = trusted;
+          name = identity(entry.userId).username || entry.name || entry.userId;
+        }
         else {
           const axis = action === 'unmute' ? 'mute' : 'ban';
           const recorded = restriction(body.targetId, axis);
           if (!recorded || !active()) throw new CommandError('De gebruiker staat niet meer op deze moderatielijst. Vernieuw de lijst.', 409);
-          const message = session.snapshot().messages.findLast(item => item.userId === recorded.userId && item.secUid);
-          const trusted = message?.secUid ? { userId: recorded.userId, secUid: message.secUid } : targets.get(recorded.userId);
+          const trusted = recentTarget(recorded.userId);
           if (!trusted) throw new CommandError('Het dashboard kent deze beperking, maar mist vertrouwde gebruikersgegevens om veilig te herstellen. Controleer TikTok.', 409);
           target = trusted;
           name = recorded.name;

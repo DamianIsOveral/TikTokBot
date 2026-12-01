@@ -44,6 +44,13 @@ test('moderation access failure remains visible above chat and in Settings despi
   assert.equal(banner.hidden,true);assert.equal(state.moderation.connected,true);
   assert.match(settings.textContent,/dempen beschikbaar, blokkeren beschikbaar/);
   assert.equal(button.disabled,false);
+  fail=true;
+  await assert.rejects(api.requestModeration('/api/moderation?list=blocked','blocked-list'));
+  assert.match(summary.textContent,/^Blokkeerlijst niet geladen/);
+  assert.equal(state.moderation.ban,true);
+  fail=false;
+  api.validateModerationReply(await api.requestModeration('/api/moderation?list=blocked','blocked-list'),true);
+  assert.equal(banner.hidden,true);
   state.moderation={connected:true,enabled:true,mute:true,ban:false,reason:''};status.renderModerationStatus();
   assert.equal(banner.hidden,false);assert.match(summary.textContent,/blokkeren niet beschikbaar/);
   state.liveMode=false;status.renderModerationStatus();

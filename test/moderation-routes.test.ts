@@ -200,6 +200,46 @@ test('ordinary blocked-list restore falls back to an accepted recorded ban', asy
   assert.equal(f.writes(), 2);
 });
 
+test('a blocked account with an empty secondary ID keeps the page usable and requires a trusted exact match to unblock', async t => {
+  const f = await fixture(t);
+  const messageId = await f.connect();
+  f.list([
+    { id_str: '456', sec_uid: '', nickname: 'different_name' },
+    { id_str: '9007199254740993001', sec_uid: '', nickname: 'viewer' },
+    { id_str: '777', sec_uid: 'SEC_OTHER', nickname: 'other' }
+  ]);
+  const url = f.base + '/api/moderation';
+  const page = await f.request(url + '?list=blocked&page=0');
+  assert.equal(page.status, 200);
+  const { list, mute, ban } = await page.json();
+  assert.ok(mute && ban);
+  assert.deepEqual(list.users.map(({ userId, restoreAvailable }: { userId: string; restoreAvailable?: boolean }) =>
+    [userId, restoreAvailable]), [['456', true], ['9007199254740993001', false], ['777', undefined]]);
+
+  let time = Date.now();
+  t.mock.method(Date, 'now', () => time);
+  function act(body: Record<string, unknown>) {
+    time += 4000;
+    return f.request(url, { method: 'POST', headers: f.headers, body: JSON.stringify(body) });
+  }
+  const unavailable = await act({ action: 'unban', targetId: '9007199254740993001' });
+  assert.equal(unavailable.status, 409);
+  assert.match((await unavailable.json()).error, /Hef de beperking op in TikTok/);
+  assert.equal(f.writes(), 0);
+  assert.equal(f.audit.list().length, 0);
+  assert.equal((await act({ action: 'unban', targetId: '456' })).status, 200);
+  assert.equal(new URLSearchParams(f.posts[0].body).get('sec_kick_uid'), 'SEC_VIEWER');
+  assert.equal((await act({ action: 'unban', targetId: '777' })).status, 200);
+  assert.equal(new URLSearchParams(f.posts[1].body).get('sec_kick_uid'), 'SEC_OTHER');
+  const listsBeforeMute = f.lists();
+  assert.equal((await act({ action: 'mute', messageId, duration: 30 })).status, 200);
+  assert.equal(f.lists(), listsBeforeMute);
+  assert.equal(f.writes(), 3);
+
+  f.list([{ id_str: '777', sec_uid: 'malformed;value', nickname: 'other' }]);
+  assert.equal((await f.request(url + '?list=blocked&page=0')).status, 502);
+});
+
 test('accepted ban alone retains its trusted restore identity after target messages are pruned', async t => {
   const f = await fixture(t);
   const messageId = await f.connect();
@@ -212,6 +252,27 @@ test('accepted ban alone retains its trusted restore identity after target messa
     body: JSON.stringify({ action: 'unban', targetId: '456', recorded: true }) })).status, 200);
   assert.equal(f.lists(), 0);
   assert.equal(f.writes(), 2);
+});
+
+test('a blocked row with an empty secondary ID uses the confirmed identity after chat pruning', async t => {
+  const f = await fixture(t);
+  const messageId = await f.connect();
+  const url = f.base + '/api/moderation';
+  const post = (body: Record<string, unknown>) => f.request(url, { method: 'POST', headers: f.headers, body: JSON.stringify(body) });
+  assert.equal((await post({ action: 'ban', messageId })).status, 200);
+  for (let index = 0; index < 510; index++) f.chat('777', 'SEC_OTHER');
+  const snapshot = await (await f.request(f.base + '/api/snapshot')).json();
+  assert.ok(!snapshot.messages.some((item: { userId: string }) => item.userId === '456'));
+  f.list([{ id_str: '456', sec_uid: '', nickname: 'viewer' }]);
+  const page = await f.request(url + '?list=blocked&page=0');
+  assert.equal(page.status, 200);
+  assert.equal((await page.json()).list.users[0].restoreAvailable, true);
+
+  const actionTime = Date.now() + 4000;
+  t.mock.method(Date, 'now', () => actionTime);
+  assert.equal((await post({ action: 'unban', targetId: '456' })).status, 200);
+  assert.equal(f.writes(), 2);
+  assert.equal(new URLSearchParams(f.posts[1].body).get('sec_kick_uid'), 'SEC_VIEWER');
 });
 
 async function record(audit: AuditStore, action: 'mute' | 'ban' | 'unmute' | 'unban',

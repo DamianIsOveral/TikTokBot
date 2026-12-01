@@ -44,7 +44,9 @@ export function createDirectModeration(deps: Dependencies) {
     const users = result.data.map(raw => {
       const user = object(raw);
       if (typeof user.id_str !== 'string' || !/^\d{1,25}$/.test(user.id_str)
-        || typeof user.sec_uid !== 'string' || !/^[\w.-]{1,256}$/.test(user.sec_uid)) throw new DirectTikTokError('response');
+        || typeof user.sec_uid !== 'string' || (user.sec_uid !== '' && !/^[\w.-]{1,256}$/.test(user.sec_uid))) {
+        throw new DirectTikTokError('response');
+      }
       return { userId: user.id_str, secUid: user.sec_uid, name: String(user.nickname || '').slice(0, 100) };
     });
     const extra = object(result.extra);
