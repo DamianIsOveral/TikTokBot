@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DashboardUser } from '../../shared/auth.ts';
+import type { ModerationFailure } from '../../shared/diagnostics.ts';
 import type { AuditStore } from '../../shared/moderation.ts';
 import type { AppConfig } from '../config.ts';
 import type { DirectChat } from '../tiktok/direct-chat.ts';
@@ -19,11 +20,11 @@ import { createModerationErrorReports, logModerationFailure, moderationOperation
 
 export function createModerationRoutes(config: AppConfig, direct: DirectChat | undefined,
   live: ReturnType<typeof createLive>, session: ReturnType<typeof createSession>, audit: AuditStore,
-  changed?: (value: ModerationFeedbackSnapshot) => void) {
+  changed?: (value: ModerationFeedbackSnapshot) => void, recordFailure?: (failure: ModerationFailure) => void) {
   let nextAction = 0;
   let cachedRoom: string | undefined;
   const targets = new Map<string, ModerationTarget>();
-  const reportError = createModerationErrorReports();
+  const reportError = createModerationErrorReports(recordFailure);
   return async function route(req: IncomingMessage, res: ServerResponse, user: DashboardUser, authorized: () => boolean): Promise<boolean> {
     const url = new URL(req.url || '/', 'http://localhost');
     if (!['/api/moderation', '/api/moderation/audit', '/api/moderation/errors'].includes(url.pathname)) return false;
@@ -37,7 +38,7 @@ export function createModerationRoutes(config: AppConfig, direct: DirectChat | u
         : url.searchParams.get('list') === 'blocked' ? 'blocked-list' : 'access') : undefined;
     const feedback = () => moderationFeedback(audit, live.roomId);
     const reply = (status: number, value: Record<string, unknown>, error?: unknown) => {
-      if (status >= 400) logModerationFailure(reference, operation, status, error, value.partial === true);
+      if (status >= 400) logModerationFailure(reference, operation, status, error, value.partial === true, recordFailure);
       res.writeHead(status).end(JSON.stringify({ ...value, ...(status >= 400 ? { reference } : {}),
         ...(url.pathname === '/api/moderation' ? { moderation: feedback() } : {}) }));
     };
@@ -47,7 +48,7 @@ export function createModerationRoutes(config: AppConfig, direct: DirectChat | u
       return true;
     }
     if (req.method !== 'GET' && !allowMutation(req, res)) {
-      logModerationFailure(reference, operation, res.statusCode); return true;
+      logModerationFailure(reference, operation, res.statusCode, undefined, false, recordFailure); return true;
     }
     const roomId = live.roomId;
     if (cachedRoom !== roomId) { targets.clear(); cachedRoom = roomId; }

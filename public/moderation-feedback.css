@@ -1,5 +1,9 @@
 .moderation-feedback{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .moderation-feedback:empty{display:none}
+.moderation-warning:not(.hidden){display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+.moderation-warning [data-moderation-summary]{flex:1 1 300px;min-width:0;overflow-wrap:anywhere;line-height:1.5}
+.moderation-warning button{flex-shrink:0;padding:6px 9px;font-size:12px;max-width:100%;white-space:normal}
+.moderation-connection [data-tone=warning]{color:var(--amber)!important;border-left:3px solid currentColor;padding-left:12px;overflow-wrap:anywhere}
 .moderation-feedback-badge{display:inline-block;max-width:100%;padding:3px 7px;border:1px solid #536879;border-radius:5px;background:#1a2a37;color:#c1d2df;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
 .moderation-feedback-badge[data-active=true]{color:#ffe0a2;border-color:#9e7b39;background:#342b1b}
 .moderation-feedback-badge[data-uncertain=true]{color:#ffd0d0;border-color:#a3656f;background:#35212a}

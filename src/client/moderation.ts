@@ -5,33 +5,37 @@ import type { ModerationFeedbackSnapshot } from '../shared/moderation-feedback.j
 import { activeDashboardMutes, applyModerationFeedback, moderationBadges, moderationGeneration, subscribeModerationFeedback } from './moderation-feedback.js';
 import {moderationIdentity} from './moderation-identity.js';
 import {requestModeration,validateModerationReply} from './moderation-api.js';
+import {renderModerationStatus} from './moderation-status.js';
 
 interface Access { connected: boolean; enabled: boolean; mute: boolean; ban: boolean; reason: string }
 interface List { users: { userId: string; name: string; username?:string; displayName?:string }[]; hasMore: boolean; cursor: string }
 const actionNames = { mute: 'Dempen', unmute: 'Dempen opheffen', ban: 'Blokkeren', unban: 'Deblokkeren' };
-let pendingAccess: Promise<void> | undefined;
+let pendingAccess: {generation:number;promise:Promise<void>} | undefined;
 
 export async function refreshModerationAccess(): Promise<void> {
   if (!state.liveMode || !state.serverConnected || state.phase !== 'connected') {
     state.moderation = { connected:false, enabled:false, mute:false, ban:false,
       reason: !state.liveMode ? 'Lokale test: er worden geen TikTok-acties uitgevoerd.' : 'Verbind eerst met TikTok LIVE.' };
+    renderModerationStatus();
     return;
   }
-  if (pendingAccess) return pendingAccess;
   const generation = moderationGeneration();
-  pendingAccess = (async () => { try {
+  if (pendingAccess?.generation===generation) return pendingAccess.promise;
+  const promise = (async () => { try {
     const reply=await requestModeration('/api/moderation','access');
     const access=reply.value as unknown as Access & {moderation?:ModerationFeedbackSnapshot};
     validateModerationReply(reply,['connected','enabled','mute','ban'].every(key=>typeof reply.value[key]==='boolean')&&typeof access.reason==='string');
-    if (state.liveMode && state.serverConnected && state.phase === 'connected') {
+    if (generation === moderationGeneration() && state.liveMode && state.serverConnected && state.phase === 'connected') {
       state.moderation = access;
       if (access.moderation) applyModerationFeedback(access.moderation, generation);
     }
-  } catch (error) { state.moderation = { connected: false, enabled: false, mute: false, ban: false,
+  } catch (error) { if(generation!==moderationGeneration()||!state.liveMode||!state.serverConnected||state.phase!=='connected')return;
+    state.moderation = { connected: false, enabled: false, mute: false, ban: false,
     reason: error instanceof Error && error.message.length < 500 && !/fetch|network|json/i.test(error.message)
       ? error.message : 'Moderatierechten konden niet worden gecontroleerd.' }; }
-  })().finally(() => { pendingAccess = undefined; });
-  return pendingAccess;
+  })().finally(() => { if(pendingAccess?.promise===promise)pendingAccess = undefined;renderModerationStatus(); });
+  pendingAccess={generation,promise};
+  return promise;
 }
 
 async function action(input: Record<string, unknown>): Promise<void> {

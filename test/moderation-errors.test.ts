@@ -7,6 +7,7 @@ import { readConfig } from '../src/server/config.ts';
 import { createTestApp, signIn, authenticatedFetch } from './auth-fixture.ts';
 import { createModerationRoutes } from '../src/server/http/moderation-routes.ts';
 import { createAuditStore } from '../src/server/moderation-audit.ts';
+import { createModerationDiagnostics } from '../src/server/moderation-errors.ts';
 import { DirectTikTokError } from '../src/server/tiktok/direct-client.ts';
 import type { DirectChat } from '../src/server/tiktok/direct-chat.ts';
 
@@ -24,6 +25,7 @@ test('dashboard moderation reports require authentication, CSRF and an exact saf
   const headers = { Origin: base, 'X-Requested-With': 'faynominaal', 'Content-Type': 'application/json' };
   const report = { reference: randomUUID(), operation: 'mute', kind: 'invalid-response', status: 502, contentType: 'html', redirected: false };
   const post = (value: unknown) => request(url, { method: 'POST', headers, body: JSON.stringify(value) });
+  const diagnostics = async () => (await (await request(base + '/api/diagnostics')).json()).moderation;
   assert.equal((await fetch(url, { method: 'POST', headers, body: JSON.stringify(report) })).status, 401);
   assert.equal((await request(url, { method: 'POST', headers: { ...headers, Origin: 'https://evil.example' }, body: JSON.stringify(report) })).status, 403);
   assert.equal((await request(url)).status, 405);
@@ -34,6 +36,7 @@ test('dashboard moderation reports require authentication, CSRF and an exact saf
     assert.equal((await post(value)).status, 400);
   }
   assert.equal(logs.length, 0);
+  assert.deepEqual(await diagnostics(), { failures: 0 });
   const accepted = await post(report);
   assert.equal(accepted.status, 204);
   assert.match(accepted.headers.get('X-Request-ID')!, /^[0-9a-f-]{36}$/);
@@ -42,11 +45,18 @@ test('dashboard moderation reports require authentication, CSRF and an exact saf
   assert.deepEqual({ ...logged, timestamp: undefined }, { timestamp: undefined, event: 'moderation-request-failed', source: 'dashboard', ...report });
   assert.ok(Number.isFinite(Date.parse(logged.timestamp)));
   assert.doesNotMatch(logs.join(''), /PRIVATE|session|cookie|username/i);
+  const snapshot = { failures: 1, lastFailure: { at: logged.timestamp, source: 'dashboard',
+    reference: report.reference, operation: 'mute', kind: 'invalid-response', status: 502 } };
+  assert.deepEqual(await diagnostics(), snapshot);
   for (let i = 0; i < 8; i++) assert.equal((await post(report)).status, 204);
-  assert.equal((await post(report)).status, 429);
+  const later = { ...report, reference: randomUUID(), kind: 'network', status: 0 };
+  assert.equal((await post(later)).status, 429);
   assert.equal(logs.length, 9);
+  assert.deepEqual(await diagnostics(), snapshot);
   t.mock.method(Date, 'now', () => 1e15);
-  assert.equal((await post(report)).status, 204);
+  assert.equal((await post(later)).status, 204);
+  assert.deepEqual(await diagnostics(), { failures: 2, lastFailure: { at: JSON.parse(logs.at(-1)!).timestamp,
+    source: 'dashboard', reference: later.reference, operation: 'mute', kind: 'network', status: 0 } });
 });
 
 test('server moderation errors correlate response and sanitized log while retaining only safe upstream metadata', async t => {
@@ -75,4 +85,25 @@ test('server moderation errors correlate response and sanitized log while retain
   const invalid = await fetch(url, { headers: { 'X-Request-ID': 'PRIVATE_HEADER' } });
   assert.notEqual(invalid.headers.get('X-Request-ID'), 'PRIVATE_HEADER');
   assert.doesNotMatch(logs.join(''), /PRIVATE_HEADER/);
+});
+
+test('moderation diagnostics deduplicate across sources for the last 100 distinct references', () => {
+  const diagnostics = createModerationDiagnostics();
+  const failure = { at: new Date().toISOString(), source: 'server' as const, reference: randomUUID(), operation: 'access',
+    status: 502, kind: 'response', upstreamStatus: 200 };
+  diagnostics.record(failure);
+  const duplicate = { ...failure, source: 'dashboard' as const, reference: failure.reference.toUpperCase(), kind: 'invalid-response' };
+  diagnostics.record(duplicate);
+  assert.deepEqual(diagnostics.snapshot(), { failures: 1, lastFailure: failure });
+  for (let i = 0; i < 99; i++) diagnostics.record({ ...failure, reference: randomUUID() });
+  diagnostics.record(duplicate);
+  assert.equal(diagnostics.snapshot().failures, 100);
+  diagnostics.record({ ...failure, reference: randomUUID() });
+  diagnostics.record(duplicate);
+  assert.deepEqual(diagnostics.snapshot(), { failures: 102, lastFailure: duplicate });
+  diagnostics.record(failure);
+  assert.deepEqual(diagnostics.snapshot(), {failures:102,lastFailure:failure});
+  const latest={...failure,reference:randomUUID()};diagnostics.record(latest);
+  diagnostics.record(failure);
+  assert.deepEqual(diagnostics.snapshot(),{failures:103,lastFailure:latest});
 });
